@@ -4,8 +4,9 @@ function Fig_CA_CN
 %
 % Output: source_data/CA_CN_heatmap_simple_data.mat / .csv
 %         generated_figures/CA_CN/CA_CN_heatmaps.fig / .pdf / .png
-% Set recompute = true to rerun the scan (otherwise the saved data are
-% plotted).
+% With the saved data, only points that still need integration are run
+% (see Section 2); afterwards the data are just plotted. Set
+% recompute = true to rerun the whole scan.
 
 %% 1. Parameters (Table 1; C_A and C_N are scanned)
 par.beta    = 1.4;
@@ -29,12 +30,13 @@ D0 = par.CN-par.CA;                 % baseline D = C_N - C_A
 num.tailStart = 2400;               % transient discarded: t in [0, 2400]
 num.tEnd      = 4000;               % first averaging window: [2400, 4000]
 num.window    = 2000;               % length of each further window
-num.maxEnd    = 16000;              % last time considered
+num.maxEnd    = 256000;             % maximum integration time
 num.nSamples  = 800;                % output samples per window
 num.ampTol    = 1e-4;               % amplitudes below this are set to 0
 num.relTol    = 0.01;               % relative change for convergence
-num.opts = odeset('RelTol',1e-6,'AbsTol',1e-8,'MaxStep',2,'NonNegative',1:7);
-recompute = false;
+opts      = odeset('RelTol',1e-6,'AbsTol',1e-8,'MaxStep',2,'NonNegative',1:7);
+optsTight = odeset(opts,'RelTol',1e-8,'AbsTol',1e-10);  % for unconverged points
+recompute = false;                  % true: rerun all 6561 points
 
 % Files
 rootDir = fileparts(mfilename('fullpath'));
@@ -45,31 +47,55 @@ if ~exist(figureDir,'dir'), mkdir(figureDir); end
 dataFile = fullfile(sourceDir,'CA_CN_heatmap_simple_data.mat');
 
 %% 2. Compute or load the scan
+% Pass 1 integrates each point with the standard tolerances until
+% convergence or t = num.maxEnd. Pass 2 recalculates every point still
+% without confirmed convergence once with the tighter tolerances.
+% Data saved before num.maxEnd was raised to 256000 used t <= 16000. A
+% converged point stops at the same time for any larger maximum, so only
+% unconverged points are rerun to bring such data up to date.
+nCN = numel(CN_values);
+nCA = numel(CA_values);
 if recompute || ~isfile(dataFile)
-    nCA = numel(CA_values);
-    nCN = numel(CN_values);
     Imean_map = zeros(nCN,nCA);
     AmpI_map = zeros(nCN,nCA);
     converged_map = false(nCN,nCA);
-    for j = 1:nCN
-        fprintf('C_N: %d/%d\n',j,nCN);
-        for i = 1:nCA
-            prm = par;
-            prm.CN = CN_values(j);
-            prm.CA = CA_values(i);
-            [Imean_map(j,i),AmpI_map(j,i),converged_map(j,i)] = simulate_point(prm,num);
-        end
-    end
-    save(dataFile,'Imean_map','AmpI_map','converged_map','CA_values','CN_values','par');
+    retried_map = false(nCN,nCA);
+    todo = true(nCN,nCA);
 else
-    load(dataFile,'Imean_map','AmpI_map','converged_map');
+    S = load(dataFile);
+    Imean_map = S.Imean_map;
+    AmpI_map = S.AmpI_map;
+    converged_map = S.converged_map;
+    if isfield(S,'tMax'), tMax = S.tMax; else, tMax = 16000; end
+    if isfield(S,'retried_map'), retried_map = S.retried_map; else, retried_map = false(nCN,nCA); end
+    todo = ~converged_map & tMax<num.maxEnd;
 end
+
+if any(todo(:))
+    fprintf('Pass 1 (standard tolerances): %d points\n',nnz(todo));
+    [Imean_map,AmpI_map,converged_map] = scan_points(todo,Imean_map,AmpI_map, ...
+        converged_map,par,CA_values,CN_values,num,opts);
+    retried_map(todo) = false;
+end
+retry = ~converged_map & ~retried_map;
+if any(retry(:))
+    fprintf('Pass 2 (tighter tolerances): %d points\n',nnz(retry));
+    [Imean_map,AmpI_map,converged_map] = scan_points(retry,Imean_map,AmpI_map, ...
+        converged_map,par,CA_values,CN_values,num,optsTight);
+    retried_map(retry) = true;
+end
+if any(todo(:)) || any(retry(:))
+    tMax = num.maxEnd;
+    save(dataFile,'Imean_map','AmpI_map','converged_map','retried_map','tMax', ...
+        'CA_values','CN_values','par');
+end
+fprintf('Points recalculated with tighter tolerances: %d\n',nnz(retried_map));
 fprintf('Points without confirmed convergence: %d of %d\n', ...
     nnz(~converged_map),numel(converged_map));
 
 [CA_grid,CN_grid] = meshgrid(CA_values,CN_values);
 T = table(CA_grid(:),CN_grid(:),Imean_map(:),AmpI_map(:),converged_map(:), ...
-    'VariableNames',{'CA','CN','Imean','AmpI','converged'});
+    retried_map(:),'VariableNames',{'CA','CN','Imean','AmpI','converged','retried'});
 writetable(T,fullfile(sourceDir,'CA_CN_heatmap_simple_data.csv'));
 
 %% 3. Plot
@@ -110,7 +136,24 @@ end
 %  Simulation
 %  ========================================================================
 
-function [Imean,AmpI,converged] = simulate_point(par,num)
+function [Imean_map,AmpI_map,converged_map] = scan_points(mask,Imean_map, ...
+        AmpI_map,converged_map,par,CA_values,CN_values,num,opts)
+% Simulate the grid points selected by mask (rows: C_N, columns: C_A) and
+% overwrite their entries in the three maps.
+ids = find(mask);
+for k = 1:numel(ids)
+    [j,i] = ind2sub(size(mask),ids(k));
+    prm = par;
+    prm.CN = CN_values(j);
+    prm.CA = CA_values(i);
+    [Imean_map(j,i),AmpI_map(j,i),converged_map(j,i)] = simulate_point(prm,num,opts);
+    if mod(k,10)==0 || k==numel(ids)
+        fprintf('  %d/%d points done\n',k,numel(ids));
+    end
+end
+end
+
+function [Imean,AmpI,converged] = simulate_point(par,num,opts)
 % Integrate from a fixed initial state, discard the transient, then compare
 % the mean and amplitude of I over successive windows. Converged when both
 % change by at most relTol over two consecutive windows. The values of the
@@ -120,8 +163,8 @@ y0 = [I0*par.p*(1-xR0); I0*par.p*xR0; ...
       I0*(1-par.p)*(1-xF0); I0*(1-par.p)*xF0; xR0; xF0; M0];
 f = @(t,y) model_rhs(y,par);
 
-[~,Y] = ode15s(f,[0 num.tailStart],y0,num.opts);
-[t,Y] = ode15s(f,linspace(num.tailStart,num.tEnd,num.nSamples),Y(end,:)',num.opts);
+[~,Y] = ode15s(f,[0 num.tailStart],y0,opts);
+[t,Y] = ode15s(f,linspace(num.tailStart,num.tEnd,num.nSamples),Y(end,:)',opts);
 [Imean,AmpI] = window_stats(t,Y);
 
 stableWindows = 0;
@@ -129,7 +172,7 @@ converged = false;
 for tNow = num.tEnd+num.window:num.window:num.maxEnd
     prevMean = Imean;
     prevAmp = AmpI;
-    [t,Y] = ode15s(f,linspace(tNow-num.window,tNow,num.nSamples),Y(end,:)',num.opts);
+    [t,Y] = ode15s(f,linspace(tNow-num.window,tNow,num.nSamples),Y(end,:)',opts);
     [Imean,AmpI] = window_stats(t,Y);
 
     meanChange = abs(Imean-prevMean)/max([abs(Imean),abs(prevMean),1e-6]);
