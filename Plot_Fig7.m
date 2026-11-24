@@ -136,7 +136,7 @@ legendText = {'Stable equilibrium','Unstable equilibrium', ...
     'Saddle-node','Boundary contact'};
 if hasCycles
     h(7) = plot(ax,nan,nan,'-','Color',[.00 .34 .72],'LineWidth',1.5);
-    legendText{7} = 'Certified stable cycle envelope';
+    legendText{7} = 'Stable cycle envelope';
 end
 lg = legend(ax,h,legendText,'NumColumns',4,'Box','off','FontSize',7.5);
 lg.Units = 'normalized';
