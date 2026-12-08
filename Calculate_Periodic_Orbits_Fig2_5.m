@@ -2,6 +2,16 @@ function Calculate_Periodic_Orbits_Fig2_5
 % Periodic orbits for Figures 2-5, continued with MatCont from the
 % stability-changing Hopf points found by Plot_Fig2_5.
 %
+% Stage 1: continue cycles from each stability-changing Hopf point.
+% Stage 2: branch switching. A cycle born on a behavioral boundary
+%   (e.g. x_R = 1) can lose stability when a real Floquet multiplier
+%   crosses +1 ('Real+1'). There a branch of cycles with both classes
+%   mixed bifurcates off the boundary (transcritical bifurcation of
+%   cycles). MatCont does not switch to that branch, so we start it by
+%   simulation from a state pushed slightly off the boundary, take one
+%   period of the resulting orbit with initOrbLC and continue it in
+%   both directions.
+%
 % Input : generated_figures/alpha_p/equilibrium_data.mat  (from Plot_Fig2_5)
 % Output: source_data/alpha_p_matcont_envelopes.mat
 %         source_data/alpha_p_envelope_panel_*_dir*.csv
@@ -34,52 +44,38 @@ opt0 = contset(opt0,'MaxStepsize',5e-3);
 opt0 = contset(opt0,'FunTolerance',1e-7);
 opt0 = contset(opt0,'VarTolerance',1e-7);
 
-cycles = repmat(cycle_template(),0,1);
+% Stage 1 takes long. With reuseStage1 = true, the Hopf branches already
+% saved in cycleFile are reused and only Stage 2 is computed.
+reuseStage1 = true;
 
-%% Continue periodic orbits from each stability-changing Hopf point
-for panel = 1:4
+cycles = repmat(cycle_template(),0,1);
+if reuseStage1 && isfile(cycleFile)
+    old = load(cycleFile,'envelopeResults');
+    cycles = normalize_cycles(old.envelopeResults.cycles(:));
+    cycles = cycles(~contains({cycles.event},'_BP'));   % drop old Stage 2 branches
+    fprintf('Reusing %d Stage 1 branches from %s\n',numel(cycles),cycleFile);
+    panelsStage1 = [];
+else
+    panelsStage1 = 1:4;
+end
+
+%% Stage 1: continue periodic orbits from each stability-changing Hopf point
+for panel = panelsStage1
     d = results.datasets{panel};
     p = d.parameters;
     for i = 1:numel(d.events)
         e = d.events(i);
         if ~e.stability_changing, continue; end       % true only for Hopf points
 
-        P = [e.beta,p.gamma,p.sigma_s,p.sigma_i,p.p, ...
-            p.kR,p.kF,p.CI,p.CA,p.CN,p.BC,p.alpha];
+        P = parameter_vector(e.beta,p);
         fprintf('\nPanel %d, %s: beta_H = %.10f\n',panel,e.name,e.beta);
 
         % Continue in both directions: some branches grow in only one.
         for direction = 1:2
             clear global cds lds eds hds
             [x0,v0] = init_H_LC(@matcont_system,e.y,P,1,amplitude,ntst,ncol);
-
-            c = cycle_template();
-            c.panel = panel;
-            c.event = e.name;
-            c.direction = direction;
-
-            for block = 1:maxChunks
-                opt = contset(opt0,'Backward',double(direction==2 && block==1));
-                [xlc,vlc,slc,~,flc] = cont(@limitcycle,x0,v0,opt);
-                n = size(xlc,2);
-                if n < 2, break; end            % no progress in this direction
-
-                % Stop on reaching another stability-changing Hopf point
-                hit = target_hopf_index(xlc,d.events,e);
-                if hit > 0
-                    xlc = xlc(:,1:hit);
-                    flc = flc(:,1:hit);
-                    slc = slc([slc.index]<=hit);
-                end
-                c = append_chunk(c,xlc,flc,p);
-                c = append_special_points(c,xlc,slc,flc,e.beta);
-                fprintf('  Direction %d, block %d: %d points, beta = %.8f\n', ...
-                    direction,block,n,xlc(end,end));
-
-                if hit>0 || reached_endpoint(xlc,p) || n<chunkPoints, break; end
-                x0 = xlc(:,end);
-                v0 = vlc(:,end);
-            end
+            c = continue_branch(x0,v0,direction,panel,e.name,e.beta, ...
+                d.events,p,opt0,chunkPoints,maxChunks);
 
             % Keep only branches with a meaningful number of feasible points
             if numel(c.beta) >= 10
@@ -90,10 +86,167 @@ for panel = 1:4
     end
 end
 
+%% Stage 2: switch to mixed-behavior cycles at 'Real+1' points of boundary cycles
+dBeta = 5e-3;        % distance from the branch point at which to simulate
+nStage1 = numel(cycles);
+done = zeros(0,2);   % [panel, beta] of branch points already handled
+for k = 1:nStage1
+    c0 = cycles(k);
+    [onBoundary,classIdx,side] = boundary_class(c0);
+    if ~onBoundary, continue; end
+    d = results.datasets{c0.panel};
+    p = d.parameters;
+    e = d.events(strcmp({d.events.name},c0.event));
+    for sp = c0.special
+        if ~strcmp(sp.type,'Real+1'), continue; end
+        if any(done(:,1)==c0.panel & abs(done(:,2)-sp.beta)<1e-4), continue; end
+        done(end+1,:) = [c0.panel sp.beta]; %#ok<AGROW>
+        fprintf('\nPanel %d, %s: Real+1 at beta = %.8f, switching branch\n', ...
+            c0.panel,c0.event,sp.beta);
+
+        found = false;
+        for s = [1 -1]                         % try just above, then just below
+            betaS = sp.beta+s*dBeta;
+            [tt,yy,ok] = simulate_off_boundary(e.y,betaS,p,classIdx,side);
+            if ~ok, continue; end
+            found = true;
+            name = sprintf('%s_BP%d',c0.event,size(done,1));
+            fprintf('  Mixed-behavior cycle found at beta = %.5f (%s)\n',betaS,name);
+            for direction = 1:2
+                clear global cds lds eds hds
+                % MatCont's initializer from a simulated orbit
+                [x0,v0] = initOrbLC(@matcont_system,tt,yy, ...
+                    parameter_vector(betaS,p),1,ntst,ncol,1e-2);
+                c = continue_branch(x0,v0,direction,c0.panel,name,NaN, ...
+                    d.events,p,opt0,chunkPoints,maxChunks);
+                if numel(c.beta) >= 10
+                    cycles(end+1,1) = c; %#ok<AGROW>
+                    write_cycle_csv(c,sourceDir);
+                end
+            end
+            break
+        end
+        if ~found
+            fprintf('  No mixed-behavior cycle found near this point.\n');
+        end
+    end
+end
+
 envelopeResults = struct('cycles',cycles);
 save(cycleFile,'envelopeResults','-v7.3');
 write_special_csv(cycles,sourceDir);
 fprintf('\nSaved periodic-orbit data to %s\n',cycleFile);
+end
+
+%% ========================================================================
+%  Continuation of one branch and branch switching (Stage 2)
+%  ========================================================================
+
+function P = parameter_vector(beta,p)
+P = [beta,p.gamma,p.sigma_s,p.sigma_i,p.p, ...
+    p.kR,p.kF,p.CI,p.CA,p.CN,p.BC,p.alpha];
+end
+
+function c = continue_branch(x0,v0,direction,panel,name,betaStart, ...
+    events,p,opt0,chunkPoints,maxChunks)
+% Continue a cycle branch in one direction, in blocks of chunkPoints.
+% betaStart is the Hopf value (NaN when the branch starts from an orbit).
+c = cycle_template();
+c.panel = panel;
+c.event = name;
+c.direction = direction;
+source = struct('name',name);
+for block = 1:maxChunks
+    opt = contset(opt0,'Backward',double(direction==2 && block==1));
+    [xlc,vlc,slc,~,flc] = cont(@limitcycle,x0,v0,opt);
+    n = size(xlc,2);
+    if n < 2, break; end                    % no progress in this direction
+
+    % Stop on reaching a stability-changing Hopf point
+    hit = target_hopf_index(xlc,events,source);
+    if hit > 0
+        xlc = xlc(:,1:hit);
+        flc = flc(:,1:hit);
+        slc = slc([slc.index]<=hit);
+    end
+    c = append_chunk(c,xlc,flc,p);
+    c = append_special_points(c,xlc,slc,flc,betaStart);
+    fprintf('  %s, direction %d, block %d: %d points, beta = %.8f\n', ...
+        name,direction,block,n,xlc(end,end));
+
+    if hit>0 || reached_endpoint(xlc,p) || n<chunkPoints, break; end
+    x0 = xlc(:,end);
+    v0 = vlc(:,end);
+end
+end
+
+function out = normalize_cycles(in)
+% Copy branches saved by an earlier version of this script into the
+% current cycle_template, so that new branches can be appended to them.
+out = repmat(cycle_template(),numel(in),1);
+names = fieldnames(cycle_template());
+for k = 1:numel(in)
+    for f = 1:numel(names)
+        if isfield(in(k),names{f})
+            out(k).(names{f}) = in(k).(names{f});
+        end
+    end
+    % Older files called the stability flag 'stabilityCertified'
+    if ~isfield(in(k),'stable') && isfield(in(k),'stabilityCertified')
+        out(k).stable = in(k).stabilityCertified;
+    end
+    if ~isfield(in(k),'stabilityReliable')
+        out(k).stabilityReliable = true(size(out(k).beta));
+    end
+end
+end
+
+function [onBoundary,classIdx,side] = boundary_class(c)
+% Is this whole branch of cycles on a behavioral boundary?
+% classIdx = 5 (x_R) or 6 (x_F); side = 1 (fraction = 1) or 0 (fraction = 0).
+tol = 1e-6;
+onBoundary = false; classIdx = []; side = [];
+if isempty(c.beta), return; end
+if all(c.xRmin>1-tol),     onBoundary = true; classIdx = 5; side = 1;
+elseif all(c.xRmax<tol),   onBoundary = true; classIdx = 5; side = 0;
+elseif all(c.xFmin>1-tol), onBoundary = true; classIdx = 6; side = 1;
+elseif all(c.xFmax<tol),   onBoundary = true; classIdx = 6; side = 0;
+end
+end
+
+function [tt,yy,ok] = simulate_off_boundary(y0,beta,p,classIdx,side)
+% Start from the boundary equilibrium y0, push the boundary class slightly
+% into the interior, simulate, and test whether the attractor is a cycle
+% on which that class stays mixed. Returns about 1.5 periods of the orbit
+% (tt column vector, yy rows = time points) for initOrbLC, which needs an
+% orbit longer than one period but shorter than two.
+push = 1e-3;
+y0 = y0(:);
+y0(classIdx) = side*(1-push)+(1-side)*push;
+y0(7) = 1.01*y0(7);                         % small kick off equilibrium
+Pc = num2cell(parameter_vector(beta,p));
+opts = odeset('RelTol',1e-9,'AbsTol',1e-11,'MaxStep',1);
+T = 8000;
+[t,y] = ode15s(@(t,y) mc_fun(t,y,Pc{:}),[0 T],y0,opts);
+tail = t > T-1500;
+I = sum(y(tail,1:4),2);
+x = y(tail,classIdx);
+distance = side*(1-x)+(1-side)*x;           % distance from the boundary
+ok = (max(I)-min(I) > 1e-4) && (max(distance) > 1e-5);
+tt = []; yy = [];
+if ~ok, return; end
+% Period from successive maxima of I in the upper half of its range
+upper = I > min(I)+0.5*(max(I)-min(I));
+locs = find(I(2:end-1)>I(1:end-2) & I(2:end-1)>=I(3:end) & upper(2:end-1))+1;
+tTail = t(tail);
+if numel(locs) < 4, ok = false; return; end
+period = mean(diff(tTail(locs)));
+% 1.5 periods starting at a late maximum, on a uniform time grid
+t0 = tTail(locs(end-3));
+tt = linspace(0,1.5*period,1500)';
+yy = interp1(t,y,t0+tt,'pchip');
+fprintf('  Simulated cycle: period = %.3f, I in [%.4f, %.4f]\n', ...
+    period,min(I),max(I));
 end
 
 %% ========================================================================
