@@ -2,7 +2,7 @@
 
 ## Reproduce the manuscript figures
 
-Run these commands from this package folder in MATLAB R2024a.
+Run the following commands from the repository directory in MATLAB R2024a.
 
 ```matlab
 Fig_CA_CN
@@ -13,15 +13,19 @@ Plot_Fig8(true)
 Plot_Fig9(true)
 ```
 
-- **Fig. 1** uses the bundled cost scan by default. The scan starts from
+- **Fig. 1** uses the saved cost-scan data by default. The scan starts from
   `xR(0) = xF(0) = 0.55`, `I(0) = 0.08`, and `M(0) = 0.10` at every cost pair.
   Set `recompute = true` in `Fig_CA_CN.m` to rerun the full 81-by-81 scan.
 - **Figs. 2–7** recompute the equilibrium branches and plot the archived
   periodic-orbit envelopes. The default publication setting draws the
   envelopes in Figs. 4, 6, and 7.
-- **Figs. 8 and 9** run the model and export the current two-panel figures and
-  their data when called with `true`. Calling `[fig,D] = Plot_Fig8()` or
-  `[fig,D] = Plot_Fig9()` returns the figure and data in MATLAB.
+- **Figs. 8 and 9** compute and export the figures and source data when
+  called with `true`. Calling `[fig,D] = Plot_Fig8()` or
+  `[fig,D] = Plot_Fig9()` returns the figure and data without exporting files.
+  Fig. 8 checks time-step sensitivity near outcome boundaries and unresolved
+  grid points. Fig. 9 uses a precomputed periodic-orbit seed and period,
+  with checks of orbit closure, Floquet stability, and convergence from
+  initial state B.
 
 | Manuscript figures | Output directory | PDF file stem |
 | --- | --- | --- |
@@ -31,9 +35,6 @@ Plot_Fig9(true)
 | Fig. 7 | `generated_figures/BC` | `beta_BC_compare_I_Phi_2x2` |
 | Fig. 8 | `generated_figures/B0` | `B0_effects` |
 | Fig. 9 | `generated_figures/switching` | `switching_mechanisms` |
-
-For the manuscript LaTeX project, the last two PDFs correspond to
-`B0_comparison.pdf` and `Switching_comparison.pdf`, respectively.
 
 ## Recompute the periodic-orbit envelopes
 
@@ -49,29 +50,33 @@ plots the new envelopes.
 | Fig. 7 | `Plot_Fig7`, `Calculate_Periodic_Orbits_Fig7`, `Plot_Fig7` |
 
 With the supplied envelopes present, `Calculate_Periodic_Orbits_Fig2_5`
-reuses the stored branches from Hopf points and recomputes branches
-initialized near the boundary-cycle bifurcation. Set `reuseStage1 = false`
-in that script to recompute both stages. Full cost scans and continuation
-runs can be substantially slower than reproducing figures from stored data.
+reuses the stored Hopf branches and recomputes branches initialized near
+candidate boundary-cycle bifurcations. Set `reuseStage1 = false` to
+recompute both stages. Full cost scans and continuation runs take longer
+than plotting saved data.
 
-The plotters use the stored numerical stability flags for the archived
-orbits. The continuation scripts use maximum nontrivial Floquet modulus
-below `1 + 1e-6` as the plotting cutoff. Values close to unity should be
-interpreted as near-critical. The archived Fig. 7 branches include
-continuations stopped at a point limit or numerical stop, so the displayed
-ranges describe the branches traced.
+The plotting scripts use the stored stability flags. The continuation
+scripts require the trivial Floquet multiplier to be within `1e-3` of
+unity and the largest nontrivial multiplier modulus to be below
+`1 + 1e-6` for numerical classification as stable. Nontrivial multipliers
+close to the unit circle are near-critical. Some Fig. 7 branches terminate
+at continuation limits or numerical stopping conditions. The plotted
+ranges correspond to the computed portions of the branches.
+
+If model parameters are changed, recompute the corresponding cost scan
+or periodic-orbit data before plotting.
 
 ## Source data for Figs. 8 and 9
 
-All exported source data are written to `source_data/`.
+Source data for Figs. 8 and 9 are written to `source_data/`.
 
 | File | Contents |
 | --- | --- |
-| `Fig8_outcome_grid.csv` | One row per `(B0, xF0)` combination. Outcome codes are 1 for endemic infection, 2 for the disease-free equilibrium, and 0 for unresolved. Settling times and finer-step checks are included. |
+| `Fig8_outcome_grid.csv` | One row per `(B0, xF0)` combination. Outcome codes are 1 for the endemic corner (1, 0), 2 for the disease-free corner (0, 1), and 0 for unresolved. Settling times and finer-step checks are included. |
 | `Fig8_trajectories.csv` | The three infection and behavior trajectories, with the corresponding `B0` and `xF0` values. |
 | `Fig8_data.mat` | Parameters, outcome grid, trajectories, and numerical validation returned by the function. |
 | `Fig9_states.csv` | Initial states A and B and the Case I and Case II equilibrium points displayed in the figure. |
-| `Fig9_cycle.csv` | One period of the Case II orbit. Fig. 9a repeats the infection series three times. |
+| `Fig9_cycle.csv` | One period of the Case II reference orbit. Fig. 9(a) repeats the infection series three times. |
 | `Fig9_data.mat` | Parameters, initial states, equilibria, orbit, Floquet multipliers, and convergence checks returned by the function. |
 
 Here `I` is total infection prevalence, `Phi` is aggregate protection
