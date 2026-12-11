@@ -9,9 +9,11 @@ Fig_CA_CN
 Plot_Fig2_5
 Plot_Fig6
 Plot_Fig7
-Plot_Fig8(true)
-Plot_Fig9(true)
+Plot_Fig8
+Plot_Fig9
 ```
+
+All plotting scripts automatically export the figures and source data.
 
 - **Fig. 1** uses the saved cost-scan data by default. The scan starts from
   `xR(0) = xF(0) = 0.55`, `I(0) = 0.08`, and `M(0) = 0.10` at every cost pair.
@@ -19,13 +21,14 @@ Plot_Fig9(true)
 - **Figs. 2–7** recompute the equilibrium branches and plot the archived
   periodic-orbit envelopes. The default publication setting draws the
   envelopes in Figs. 4, 6, and 7.
-- **Figs. 8 and 9** compute and export the figures and source data when
-  called with `true`. Calling `[fig,D] = Plot_Fig8()` or
-  `[fig,D] = Plot_Fig9()` returns the figure and data without exporting files.
-  Fig. 8 checks time-step sensitivity near outcome boundaries and unresolved
-  grid points. Fig. 9 uses a precomputed periodic-orbit seed and period,
-  with checks of orbit closure, Floquet stability, and convergence from
-  initial state B.
+- **Fig. 8** computes the outcome grid and example trajectories, with
+  time-step sensitivity checks near outcome boundaries and unresolved
+  grid points.
+- **Fig. 9** compares the two switching mechanisms using matched initial
+  aggregate coverage, infection prevalence, and perceived risk.
+  The precomputed periodic-orbit seed and period are used to reconstruct
+  the reference orbit, with checks of orbit closure, Floquet stability,
+  and convergence from initial state B.
 
 | Manuscript figures | Output directory | PDF file stem |
 | --- | --- | --- |
@@ -64,7 +67,8 @@ at continuation limits or numerical stopping conditions. The plotted
 ranges correspond to the computed portions of the branches.
 
 If model parameters are changed, recompute the corresponding cost scan
-or periodic-orbit data before plotting.
+or periodic-orbit data before plotting. The reference orbit in Fig. 9
+is specific to the supplied parameter set.
 
 ## Source data for Figs. 8 and 9
 
@@ -83,3 +87,4 @@ Here `I` is total infection prevalence, `Phi` is aggregate protection
 coverage, and `M` is perceived infection risk. The compartment columns
 `InR`, `IaR`, `InF`, and `IaF` are fractions of the full population.
 `xR`, `xF`, and `xF0` are fractions within the indicated behavioral class.
+
