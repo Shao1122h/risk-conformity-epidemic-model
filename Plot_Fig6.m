@@ -1,14 +1,9 @@
 function Plot_Fig6
-% Figure 6: effect of the protection incentive D on infection prevalence
-% and overall protection coverage as functions of the transmission rate
-% beta (p = 0.6, alpha = 0.7). C_A is fixed and C_N = C_A + D.
-%
-% Workflow:
-%   1. Plot_Fig6                          -> D_comparison_equilibrium_data.mat
-%   2. Calculate_Periodic_Orbits_Fig6     -> D_matcont_envelopes.mat
-%   3. Plot_Fig6                          -> figure with cycle envelopes
+% Figure 6: Infection prevalence and protection coverage for two values of D.
+% C_A is fixed and C_N = C_A + D.
+% Run Plot_Fig6, Calculate_Periodic_Orbits_Fig6, then Plot_Fig6 again.
 
-%% 1. Parameters (Table 1)
+%% Parameters
 par.beta_baseline = 1.4;
 par.gamma = 0.3;
 par.sigma_s = 0.3;
@@ -21,49 +16,47 @@ par.BC = 4.5;
 par.p = 0.6;
 par.alpha = 0.7;
 
-Dvalues = [-0.3, 0.1];               % panel 1: D = -0.3, panel 2: D = 0.1
+Dvalues = [-0.3, 0.1];
 betaMin = 0;
 betaMax = 2;
 nPoints = 1601;                      % base number of points per branch
 
-% Folders are defined relative to this file.
 rootDir = fileparts(mfilename('fullpath'));
 sourceDir = fullfile(rootDir,'source_data');
 figureDir = fullfile(rootDir,'generated_figures','D');
 if ~exist(sourceDir,'dir'), mkdir(sourceDir); end
 if ~exist(figureDir,'dir'), mkdir(figureDir); end
 
-%% 2. Equilibrium branches and bifurcation events
+%% Equilibrium branches and bifurcation events
 results = struct('Dvalues',Dvalues,'p',par.p,'alpha',par.alpha,'datasets',{{}});
 for panel = 1:2
     prm = par;
     prm.D = Dvalues(panel);
     prm.CN = prm.CA+prm.D;
     p = model_parameters(prm,betaMin,betaMax);
-    E = detect_events(p);                 % events are used to refine the branches
+    E = detect_events(p);
     C = equilibrium_curves(p,nPoints,E);
     results.datasets{panel} = struct('parameters',p,'curves',C,'events',E);
     write_event_table(E,fullfile(figureDir, ...
         sprintf('events_D_%s.csv',value_tag(p.D))));
     fprintf('D = %.2f: %d equilibrium bifurcation events\n',p.D,numel(E));
 end
-% Hopf points stored here are the starting points for MatCont continuation.
+% Save equilibrium data for MatCont continuation.
 save(fullfile(figureDir,'D_comparison_equilibrium_data.mat'),'results','-v7');
 
-%% 3. Periodic-orbit envelopes (infection only)
+%% Periodic-orbit envelopes
 envelopeFile = fullfile(sourceDir,'D_matcont_envelopes.mat');
 if isfile(envelopeFile)
     load(envelopeFile,'envelopeResults');
 else
-    % First run: periodic orbits have not been computed yet.
     envelopeResults = struct('cycles',[]);
 end
 hasCycles = ~isempty(envelopeResults.cycles);
 
-%% 4. Figure 6: infection (top row) and protection coverage (bottom row)
+%% Figure 6
 plotCoords = {'I','I','Phi','Phi'};
 dataPanels = [1 2 1 2];
-axesPos = [.085 .580 .390 .335;           % same geometry as Figs 2-5
+axesPos = [.085 .580 .390 .335;
            .575 .580 .390 .335;
            .085 .145 .390 .335;
            .575 .145 .390 .335];
@@ -98,7 +91,7 @@ for q = 1:4
         'Box','on','LineWidth',.9,'Layer','top','TickDir','in');
     grid(ax,'on'); ax.GridAlpha = .12;
 
-    % Reference lines: invasion threshold beta = gamma and baseline beta
+    % Reference transmission rates: gamma and beta_baseline.
     xline(ax,d.parameters.gamma,':','Color',[.32 .32 .32], ...
         'LineWidth',1.05,'HandleVisibility','off');
     xline(ax,d.parameters.beta_baseline,':','Color',[.32 .32 .32], ...
@@ -121,7 +114,7 @@ for q = 1:4
     end
 end
 
-% Legend built from invisible dummy objects
+% Legend
 ax = axesMain(1);
 h = gobjects(1,6);
 h(1) = plot(ax,nan,nan,'k-','LineWidth',1.5);
@@ -149,29 +142,25 @@ exportgraphics(fig,[stem '.pdf'],'ContentType','vector');
 fprintf('Figure 6 saved in %s\n',figureDir);
 end
 
-%% ========================================================================
-%  Model and equilibria
-%  ========================================================================
+%% Model and equilibria
 
 function p = model_parameters(par,betaMin,betaMax)
-% Scenario parameters and the aggregate values at interior equilibria.
+% Payoff-determined aggregate values at interior equilibria.
 p = par;
 p.beta_min = betaMin;
 p.beta_max = betaMax;
 p.K = p.CI*(1-p.sigma_s);                          % risk coefficient in Delta_R
-p.Phi0 = (p.BC+p.K)/(2*p.BC+p.K*(1-p.sigma_i));    % Phi* (Eq. 20)
-p.I0 = -p.D/(p.BC*(2*p.Phi0-1));                   % I*   (Eq. 20)
-% Range of x_R on the interior branch, from x_F = (Phi0 - p*x_R)/(1-p) in [0,1]
+p.Phi0 = (p.BC+p.K)/(2*p.BC+p.K*(1-p.sigma_i));    % Phi*
+p.I0 = -p.D/(p.BC*(2*p.Phi0-1));    % I*
+% Range of x_R ensuring 0 <= x_F <= 1.
 p.rlo = max(0,(p.Phi0-(1-p.p))/p.p);
 p.rhi = min(1,p.Phi0/p.p);
-% A feasible interior branch exists only for 0 < I* < 1 (none for D > 0).
+% Check feasibility of the payoff-determined interior values.
 p.hasInterior = p.I0>0 && p.I0<1 && p.rlo<p.rhi;
 end
 
 function C = equilibrium_curves(p,nPoints,E)
-% Corner branches (x_R, x_F in {0,1}) are computed for prescribed beta.
-% Branches with at least one interior behavioral fraction are parameterized
-% by that fraction; beta is recovered along the branch.
+% Parameterize corner branches by beta and other branches by a behavioral fraction.
 C = repmat(empty_curve(),0,1);
 
 for r = 0:1
@@ -181,14 +170,14 @@ for r = 0:1
             th,th+1e-7,p.beta_baseline,[E.beta]]);
         bs = bs(bs>=p.beta_min & bs<=p.beta_max);
 
-        % Disease-free equilibrium with behavior (r,f)
+        % Disease-free branch
         c = empty_curve();
         for b = bs
             c = add_point(c,b,[zeros(4,1);r;f;0],p);
         end
         C(end+1) = c;
 
-        % Endemic equilibrium with behavior (r,f), above the corner threshold
+        % Endemic branch
         c = empty_curve();
         for b = bs(bs>th)
             c = add_point(c,b,corner_equilibrium(r,f,b,p),p);
@@ -197,7 +186,7 @@ for r = 0:1
     end
 end
 
-% Branch types: R0/R1 fix x_R at 0/1, F0/F1 fix x_F at 0/1, INT is interior.
+% R0/R1 and F0/F1 fix the indicated class at 0/1; INT is fully interior.
 for item = {'R0','R1','F0','F1','INT'}
     kind = item{1};
     if strcmp(kind,'INT')
@@ -210,7 +199,7 @@ for item = {'R0','R1','F0','F1','INT'}
     if strcmp(kind,'R1')
         xx = [xx,linspace(0,.10,nPoints)];      % extra resolution near x_F = 0
     end
-    % Refine around events located on this branch
+    % Refine the grid near detected events.
     sameKind = strcmp({E.kind},kind);
     if any(sameKind)
         anchors = sort([E(sameKind).x]);
@@ -241,15 +230,14 @@ c = struct('beta',[],'y',zeros(7,0),'full_spec',[]);
 end
 
 function c = add_point(c,b,y,p)
-% Store an equilibrium and the largest real part of its eigenvalues.
+% Store the equilibrium and spectral abscissa.
 c.beta(end+1) = b;
 c.y(:,end+1) = y;
 c.full_spec(end+1) = max(real(spectrum(y,b,p)));
 end
 
 function [b,y] = behavior_branch(kind,x,p)
-% Equilibrium on a behavioral branch with parameter x.
-% Returns b = NaN where the branch is not biologically feasible.
+% Parameterized equilibrium branch; NaN beta denotes an infeasible point.
 switch kind
     case 'R0',  r = 0; f = x;
     case 'R1',  r = 1; f = x;
@@ -259,27 +247,26 @@ switch kind
 end
 Phi = p.p*r+(1-p.p)*f;
 
-% Infection prevalence from the payoff-balance condition(s)
+% Infection prevalence from payoff balance.
 if strcmp(kind,'INT')
-    I = p.I0;                                   % Delta_R = Delta_F = 0
-elseif kind(1)=='R'                             % x_F interior: Delta_F = 0
-    % For D > 0, I > 0 requires Phi < 1/2; Phi = 1/2 is singular.
+    I = p.I0;    % Delta_R = Delta_F = 0
+elseif kind(1)=='R'    % Delta_F = 0
+    % For D > 0, positive prevalence requires Phi < 1/2.
     if abs(2*Phi-1) <= 1e-12, b = nan; y = []; return; end
     I = -p.D/(p.BC*(2*Phi-1));
-else                                            % x_R interior: Delta_R = 0
+else    % Delta_R = 0
     I = -p.D/(p.K*(1-(1-p.sigma_i)*Phi));
 end
 [b,y] = prescribed_behavior_equilibrium(r,f,I,p);
 end
 
 function [b,y] = prescribed_behavior_equilibrium(r,f,I,p)
-% Given x_R, x_F, and I (with M = I), solve for q = beta*Lambda such that
-% the infected compartments sum to I, then recover beta = q/Lambda.
+% Solve the infection balance for q = beta*Lambda, then recover beta.
 b = nan; y = [];
 if I<=0 || I>=1, return; end
 fun = @(q) sum(infected_given_q(q,I,r,f,p))-I;
 hi = 1;
-while fun(hi) < 0, hi = 2*hi; end              % total infection -> 1 as q -> inf
+while fun(hi) < 0, hi = 2*hi; end    % Bracket the root.
 q = fzero(fun,[0 hi],optimset('TolX',1e-12,'Display','off'));
 ii = infected_given_q(q,I,r,f,p);
 b = q/(ii(1)+ii(3)+p.sigma_i*(ii(2)+ii(4)));
@@ -287,8 +274,7 @@ y = [ii;r;f;I];
 end
 
 function infected = infected_given_q(q,I,r,f,p)
-% Infected compartments [I_n^R; I_a^R; I_n^F; I_a^F] for given q,
-% from the 2x2 linear balance in each class (S1 Text, Eqs. S1.19-S1.25).
+% Infected compartments from the 2x2 linear balance in each class.
 Phi = p.p*r+(1-p.p)*f;
 u = [p.kR*r*(p.CN+p.K*I*(1-(1-p.sigma_i)*Phi)), ...
      p.kF*f*(p.CN+p.BC*I*Phi)];
@@ -309,13 +295,13 @@ end
 end
 
 function th = corner_threshold(r,f,p)
-% Invasion threshold of the disease-free equilibrium with behavior (r,f).
+% Invasion threshold at the disease-free corner.
 Phi = p.p*r+(1-p.p)*f;
 th = p.gamma/(1-(1-p.sigma_s*p.sigma_i)*Phi);
 end
 
 function y = corner_equilibrium(r,f,b,p)
-% Endemic equilibrium with x_R = r and x_F = f (no behavioral switching).
+% Endemic equilibrium at a behavioral corner.
 Phi = p.p*r+(1-p.p)*f;
 fun = @(q) b*((1-Phi)/(p.gamma+q)+p.sigma_s*p.sigma_i*Phi/(p.gamma+p.sigma_s*q))-1;
 q = fzero(fun,[0 max(10,2*b)],optimset('TolX',1e-12,'Display','off'));
@@ -327,7 +313,7 @@ y = [ii;r;f;sum(ii)];
 end
 
 function dy = rhs(y,b,p)
-% Seven-dimensional reduced system (Eq. 18).
+% Reduced seven-dimensional system with bidirectional switching (B0 = 0).
 % y = [I_n^R; I_a^R; I_n^F; I_a^F; x_R; x_F; M]
 nr = y(1); ar = y(2); nf = y(3); af = y(4);
 r = y(5); f = y(6); M = y(7);
@@ -349,7 +335,7 @@ dy = [b*Lambda*(p.p*(1-r)-nr)-p.gamma*nr-uR*nr+vR*ar; ...
 end
 
 function ev = spectrum(y,b,p)
-% Eigenvalues of the full 7x7 Jacobian (centered finite differences).
+% Jacobian eigenvalues using centered finite differences.
 J = zeros(7);
 for j = 1:7
     h = 1e-6*max(1,abs(y(j)));
@@ -360,18 +346,15 @@ end
 ev = eig(J);
 end
 
-%% ========================================================================
-%  Bifurcation events
-%  ========================================================================
+%% Bifurcation events
 
 function E = detect_events(p)
 % Event names:
-%   CR0, CR1, CF0, CF1 : boundary contacts at the ends of the interior branch
-%   SNint, SNR0, ...   : saddle-node points (turning points of beta)
-%   H1, H2, ...        : Hopf points on the interior branch
-%   BF*_R*, BR*_F*     : ends of boundary branches (contact with a corner)
-%   H_R1_1, ...        : Hopf points on boundary branches
-% Interior events are computed only when a feasible interior branch exists.
+% CR0/CR1/CF0/CF1: interior branch boundary contacts.
+% SNint/SNR0/...: candidate folds.
+% H1/H2/...: interior Hopf points.
+% BF*_R*/BR*_F*: boundary branch contacts with corners.
+% H_R1_1/...: boundary Hopf points.
 E = repmat(empty_event(),1,0);
 boundaryKinds = {'R0','R1','F0','F1'};
 
@@ -381,14 +364,14 @@ if p.hasInterior
     for x = [p.rlo,p.rhi]
         [b,y] = behavior_branch('INT',x,p);
         if ~beta_in_range(b,p), continue; end
-        if abs(y(5))   <= tol, E(end+1) = make_event('CR0','INT',x,p); end %#ok<AGROW>
-        if abs(y(5)-1) <= tol, E(end+1) = make_event('CR1','INT',x,p); end %#ok<AGROW>
-        if abs(y(6))   <= tol, E(end+1) = make_event('CF0','INT',x,p); end %#ok<AGROW>
-        if abs(y(6)-1) <= tol, E(end+1) = make_event('CF1','INT',x,p); end %#ok<AGROW>
+        if abs(y(5))   <= tol, E(end+1) = make_event('CR0','INT',x,p); end
+        if abs(y(5)-1) <= tol, E(end+1) = make_event('CR1','INT',x,p); end
+        if abs(y(6))   <= tol, E(end+1) = make_event('CF0','INT',x,p); end
+        if abs(y(6)-1) <= tol, E(end+1) = make_event('CF1','INT',x,p); end
     end
 end
 
-% Saddle-node points
+% Candidate folds
 foldKinds = boundaryKinds;
 if p.hasInterior, foldKinds = ['INT',boundaryKinds]; end
 for item = foldKinds
@@ -407,7 +390,7 @@ for item = foldKinds
             end
         end
     end
-    E = [E,F]; %#ok<AGROW>
+    E = [E,F];
 end
 
 % Hopf points on the interior branch
@@ -417,18 +400,18 @@ if p.hasInterior
     E = [E,H];
 end
 
-% Ends of boundary branches (free coordinate reaches 0 or 1)
+% Boundary branch contacts with corners
 for item = boundaryKinds
     kind = item{1};
     for x = [0,1]
         b = branch_beta(kind,x,p);
         if ~beta_in_range(b,p), continue; end
         if kind(1)=='R'
-            name = sprintf('BF%d_%s',x,kind);     % x_F reaches x
+            name = sprintf('BF%d_%s',x,kind);
         else
-            name = sprintf('BR%d_%s',x,kind);     % x_R reaches x
+            name = sprintf('BR%d_%s',x,kind);
         end
-        E(end+1) = make_event(name,kind,x,p); %#ok<AGROW>
+        E(end+1) = make_event(name,kind,x,p);
     end
 end
 
@@ -437,7 +420,7 @@ for item = boundaryKinds
     kind = item{1};
     H = find_hopf_events(kind,p);
     for j = 1:numel(H), H(j).name = sprintf('H_%s_%d',kind,j); end
-    E = [E,H]; %#ok<AGROW>
+    E = [E,H];
 end
 end
 
@@ -448,7 +431,6 @@ e = struct('name','','kind','','x',nan,'beta',nan,'y',nan(7,1), ...
 end
 
 function e = make_event(name,kind,x,p)
-% Non-Hopf event at parameter x on branch kind.
 [b,y] = behavior_branch(kind,x,p);
 e = empty_event();
 e.name = name; e.kind = kind; e.x = x;
@@ -461,12 +443,11 @@ b = behavior_branch(kind,x,p);
 end
 
 function tf = beta_in_range(b,p)
-% False for b = NaN.
 tf = b>=p.beta_min-1e-9 && b<=p.beta_max+1e-9;
 end
 
 function [lo,hi] = feasible_interval(kind,p)
-% Parameter interval on which the branch is feasible (NaN if empty).
+% Feasible branch parameter interval; NaN if empty.
 if strcmp(kind,'INT')
     lo = p.rlo; hi = p.rhi;
     return
@@ -487,7 +468,7 @@ E = E(order);
 end
 
 function F = find_fold_events(kind,p)
-% Saddle-node points: local extrema of beta along the parameterized branch.
+% Candidate folds from local extrema of beta along the branch.
 F = repmat(empty_event(),1,0);
 [lo,hi] = feasible_interval(kind,p);
 if isnan(lo), return; end
@@ -496,7 +477,7 @@ xx = linspace(lo,hi,2401);
 bb = arrayfun(@(x) branch_beta(kind,x,p),xx);
 runs = logical_runs(isfinite(bb));
 
-% Candidates: sign changes of the increments of beta
+% Detect changes in the sign of beta increments.
 candidates = [];
 for rr = 1:size(runs,1)
     ids = runs(rr,1):runs(rr,2);
@@ -504,33 +485,33 @@ for rr = 1:size(runs,1)
     bseg = bb(ids);
     for k = 2:numel(ids)-1
         if (bseg(k)-bseg(k-1))*(bseg(k+1)-bseg(k)) < 0
-            candidates(end+1) = ids(k); %#ok<AGROW>
+            candidates(end+1) = ids(k);
         end
     end
 end
 
-% Refine each candidate with fminbnd
+% Refine candidate folds with fminbnd.
 opts = optimset('TolX',1e-11,'Display','off');
 xFound = [];
 for idx = candidates
     if bb(idx)<bb(idx-1) && bb(idx)<bb(idx+1)
-        obj = @(z) branch_beta(kind,z,p);          % local minimum
+        obj = @(z) branch_beta(kind,z,p);
     else
-        obj = @(z) -branch_beta(kind,z,p);         % local maximum
+        obj = @(z) -branch_beta(kind,z,p);
     end
     x = fminbnd(obj,xx(idx-1),xx(idx+1),opts);
     if ~beta_in_range(branch_beta(kind,x,p),p), continue; end
     endpointTol = 1e-7*max(1,hi-lo);
     if abs(x-lo)<=endpointTol || abs(x-hi)<=endpointTol, continue; end
     if any(abs(x-xFound) < 5e-7), continue; end
-    xFound(end+1) = x; %#ok<AGROW>
-    F(end+1) = make_event('SN',kind,x,p); %#ok<AGROW>
+    xFound(end+1) = x;
+    F(end+1) = make_event('SN',kind,x,p);
 end
 F = sort_by_beta(F);
 end
 
 function E = find_hopf_events(kind,p)
-% Hopf points: a complex pair crosses the imaginary axis along the branch.
+% Locate complex eigenvalue crossings of the imaginary axis.
 E = repmat(empty_event(),1,0);
 [lo,hi] = feasible_interval(kind,p);
 if isnan(lo), return; end
@@ -551,18 +532,18 @@ for j = 1:numel(xx)-1
     x1 = xx(j); x2 = xx(j+1);
     ev1 = branch_spectrum(kind,x1,p);
     ev2 = branch_spectrum(kind,x2,p);
-    if isempty(ev1) || isempty(ev2), continue; end    % infeasible point
+    if isempty(ev1) || isempty(ev2), continue; end
     c1 = upper_complex(ev1,omegaMin);
     c2 = upper_complex(ev2,omegaMin);
     if isempty(c1) || isempty(c2), continue; end
 
     for k = 1:numel(c1)
-        % Match eigenvalue c1(k) with its continuation at x2
+        % Match eigenvalues at adjacent points.
         [distance,m] = min(abs(c2-c1(k)));
         if distance > matchTol, continue; end
-        if real(c1(k))*real(c2(m)) > 0, continue; end % no axis crossing
+        if real(c1(k))*real(c2(m)) > 0, continue; end
 
-        % Locate the crossing
+        % Locate the crossing.
         lambdaRef = (c1(k)+c2(m))/2;
         f1 = tracked_real(kind,x1,p,lambdaRef,omegaMin);
         f2 = tracked_real(kind,x2,p,lambdaRef,omegaMin);
@@ -571,7 +552,7 @@ for j = 1:numel(xx)-1
         [b,y] = behavior_branch(kind,xH,p);
         if ~beta_in_range(b,p), continue; end
 
-        % Nondegeneracy: exactly one pair on the imaginary axis
+        % Check for a single critical conjugate pair.
         ev = spectrum(y,b,p);
         upper = upper_complex(ev,omegaMin);
         [~,iCrit] = min(abs(upper-lambdaRef));
@@ -583,7 +564,7 @@ for j = 1:numel(xx)-1
         other = ev(~pair);
         if any(abs(real(other)) < degeneracyTol), continue; end
 
-        % Transversality: nonzero crossing speed with respect to beta
+        % Check transversality with respect to beta.
         rho = hopf_crossing_speed(kind,xH,p,lamH,lo,hi,omegaMin);
         if abs(rho) < 1e-5, continue; end
 
@@ -596,7 +577,7 @@ for j = 1:numel(xx)-1
         e.stability_changing = (e.unstable_other==0);
         e.crossing_speed_beta = rho;
         if all(abs([E.beta]-b) > duplicateBetaTol)
-            E(end+1) = e; %#ok<AGROW>
+            E(end+1) = e;
         end
     end
 end
@@ -604,7 +585,6 @@ E = sort_by_beta(E);
 end
 
 function ev = branch_spectrum(kind,x,p)
-% Eigenvalues at parameter x on a branch (empty if infeasible).
 [b,y] = behavior_branch(kind,x,p);
 if isnan(b)
     ev = [];
@@ -614,21 +594,20 @@ end
 end
 
 function c = upper_complex(ev,omegaMin)
-% Eigenvalues in the upper half-plane, sorted by imaginary part.
+% Upper-half-plane eigenvalues sorted by imaginary part.
 c = ev(imag(ev) > omegaMin);
 [~,order] = sort(imag(c));
 c = c(order);
 end
 
 function v = tracked_real(kind,x,p,lambdaRef,omegaMin)
-% Real part of the eigenvalue closest to lambdaRef at parameter x.
 c = upper_complex(branch_spectrum(kind,x,p),omegaMin);
 [~,idx] = min(abs(c-lambdaRef));
 v = real(c(idx));
 end
 
 function rho = hopf_crossing_speed(kind,xH,p,lambdaH,lo,hi,omegaMin)
-% d Re(lambda) / d beta at the Hopf point, by centered differences in x.
+% Estimate d Re(lambda)/d beta by finite differences along the branch.
 h = min(2e-5,max(2e-7,1e-4*(hi-lo)));
 xm = max(lo,xH-h);
 xp = min(hi,xH+h);
@@ -637,7 +616,7 @@ rho = (tracked_real(kind,xp,p,lambdaH,omegaMin)-tracked_real(kind,xm,p,lambdaH,o
 end
 
 function runs = logical_runs(mask)
-% Start and end indices of consecutive true entries.
+% Start and end indices of contiguous true entries.
 edges = diff([false,mask(:).',false]);
 runs = [find(edges==1).',(find(edges==-1)-1).'];
 end
@@ -653,9 +632,7 @@ T = table({E.name}',{E.kind}',[E.beta]', ...
 writetable(T,filename);
 end
 
-%% ========================================================================
-%  Plotting
-%  ========================================================================
+%% Plotting
 
 function v = observable(y,coord,p)
 switch coord
@@ -667,9 +644,7 @@ end
 end
 
 function draw_projection(ax,d,coord)
-% Stable equilibria: black solid lines; unstable: red dashed lines.
-% Branches that are constant in beta (e.g., I = 0 or the interior I*) are
-% merged before drawing, so that overlapping copies appear as one line.
+% Merge overlapping constant branches separately by stability class.
 stableColor = [0 0 0];
 unstableColor = [.78 .12 .12];
 lineWidth = 1.45;
@@ -700,7 +675,7 @@ for j = 1:nCurves
     if ~isempty(un), unstableGroups = add_constant_group(unstableGroups,y0,un,groupTol); end
 end
 
-% Stable parts first, unstable parts drawn on top
+% Draw unstable segments over stable segments.
 for j = find(isVarying)
     draw_curve_class(ax,d.curves(j),values{j},inRange{j},false,stableColor,'-',lineWidth);
 end
@@ -713,13 +688,13 @@ draw_constant_groups(ax,unstableGroups,unstableColor,'--',lineWidth);
 % Event markers
 for k = 1:numel(d.events)
     e = d.events(k);
-    if isfinite(e.omega)                       % Hopf: filled if stability-changing
+    if isfinite(e.omega)    % Hopf
         marker = 'o';
         face = 'w';
         if e.stability_changing, face = 'k'; end
-    elseif startsWith(e.name,'SN')             % saddle-node
+    elseif startsWith(e.name,'SN')    % candidate fold
         marker = 'd'; face = 'k';
-    else                                       % boundary contact or branch end
+    else    % boundary contact
         marker = 's'; face = 'w';
     end
     plot(ax,e.beta,observable(e.y,coord,d.parameters),'Color','k', ...
@@ -729,7 +704,6 @@ end
 end
 
 function draw_curve_class(ax,c,v,good,isUnstable,color,lineStyle,lw)
-% Draw the segments of a branch that are stable (or unstable).
 unstable = c.full_spec > 1e-8;
 mask = good(1:end-1) & good(2:end) & (unstable(1:end-1)==isUnstable);
 runs = logical_runs(mask);
@@ -751,7 +725,7 @@ end
 end
 
 function [stableIntervals,unstableIntervals] = constant_class_intervals(c,good)
-% Beta intervals of a constant branch, split by stability.
+% Split constant-branch intervals by stability.
 stableIntervals = zeros(0,2);
 unstableIntervals = zeros(0,2);
 unstable = c.full_spec > 1e-8;
@@ -760,15 +734,14 @@ for k = 1:numel(c.beta)-1
     interval = sort([c.beta(k),c.beta(k+1)]);
     if diff(interval) < 1e-12, continue; end
     if unstable(k) || unstable(k+1)
-        unstableIntervals(end+1,:) = interval; %#ok<AGROW>
+        unstableIntervals(end+1,:) = interval;
     else
-        stableIntervals(end+1,:) = interval; %#ok<AGROW>
+        stableIntervals(end+1,:) = interval;
     end
 end
 end
 
 function groups = add_constant_group(groups,y0,intervals,tol)
-% Add intervals to the group with the same constant value y0.
 idx = find(abs([groups.y]-y0) <= tol,1);
 if isempty(idx)
     groups(end+1).y = y0;
@@ -779,7 +752,7 @@ end
 end
 
 function out = merge_intervals(in)
-% Merge overlapping or touching intervals.
+% Merge overlapping or adjacent intervals.
 in = sortrows(in,1);
 tol = 2e-6;
 out = in(1,:);
@@ -787,27 +760,26 @@ for k = 2:size(in,1)
     if in(k,1) <= out(end,2)+tol
         out(end,2) = max(out(end,2),in(k,2));
     else
-        out(end+1,:) = in(k,:); %#ok<AGROW>
+        out(end+1,:) = in(k,:);
     end
 end
 end
 
 function tag = value_tag(x)
-% File-name tag for a parameter value, e.g. -0.3 -> 'm0p300'.
+% Filename tag (e.g., -0.3 -> m0p300).
 tag = strrep(strrep(strrep(sprintf('%+.3f',x),'-','m'),'+','p'),'.','p');
 end
 
 function draw_envelopes(ax,envelopeResults,panel)
-% Minimum and maximum infection along stable periodic orbits.
+% Infection extrema along numerically stable periodic orbits.
 color = [.00 .38 .68];
 cycles = envelopeResults.cycles;
 for k = 1:numel(cycles)
     c = cycles(k);
     if c.panel ~= panel, continue; end
-    if max(abs(c.Imax-c.Imin)) < 1e-6, continue; end   % zero-amplitude branch
-    % c.stable: Floquet-stable and feasible (set in Calculate_Periodic_Orbits_Fig6)
+    if max(abs(c.Imax-c.Imin)) < 1e-6, continue; end    % negligible infection amplitude
     stable = logical(c.stable);
-    % Connect only neighboring stable points (break at gaps in beta)
+    % Connect adjacent stable points without bridging large beta gaps.
     pair = stable(1:end-1) & stable(2:end) & abs(diff(c.beta)) < .025;
     runs = logical_runs(pair);
     for r = 1:size(runs,1)
@@ -818,17 +790,12 @@ for k = 1:numel(cycles)
 end
 end
 
-%% ========================================================================
-%  Zoom insets
-%  Inset contents and positions are tuned for the baseline parameters and
-%  may need adjustment if parameters are changed.
-%  ========================================================================
+%% Zoom insets
+% Inset layouts are specific to the plotted parameter settings.
 
 function spec = inset_spec(panel,coord)
-% Insets for each panel and coordinate. Positions are normalized figure
-% coordinates. cycleEvents: cycle branches whose stable range is added to
-% the inset limits (infection only). For D = 0.1 (panel 2) events are well
-% separated and no inset is drawn.
+% Insets for D = -0.3, with positions in normalized figure coordinates.
+% cycleEvents selects cycle branches included in the inset limits.
 spec = struct('names',{},'cycleEvents',{},'position',{});
 if panel ~= 1, return; end
 switch coord
@@ -844,8 +811,7 @@ end
 end
 
 function draw_named_inset(fig,parent,d,coord,envelopeResults,panel,showCycles,spec)
-% Inset framing the events in spec.names (and, if requested, the stable
-% cycle range), a frame in the parent axes, and a connecting line.
+% Draw an inset around selected events and cycle ranges.
 E = d.events;
 es = E(event_indices(E,spec.names));
 b = [es.beta];
@@ -861,7 +827,7 @@ if ~isempty(spec.cycleEvents) && showCycles
     xr = [min(xr(1),cycleX(1)), max(xr(2),cycleX(2))];
     yr = [min(yr(1),cycleY(1)), max(yr(2),cycleY(2))];
 end
-% Extend to include the baseline beta if it lies just to the right
+% Include the nearby baseline transmission rate.
 if betaReference>xr(2) && betaReference<=max(b)+.35*dx
     xr(2) = betaReference+.05*dx;
 end
@@ -899,16 +865,16 @@ end
 end
 
 function [xr,yr] = stable_cycle_limits(envelopeResults,panel,eventNames,betaReference)
-% Beta and infection range of the stable parts of the given cycle branches.
+% Beta and infection ranges of the selected stable cycles.
 x = []; ylo = []; yhi = [];
 cycles = envelopeResults.cycles;
 for k = 1:numel(cycles)
     c = cycles(k);
     if c.panel~=panel || ~ismember(c.event,eventNames), continue; end
     stable = logical(c.stable);
-    x = [x, c.beta(stable)]; %#ok<AGROW>
-    ylo = [ylo, c.Imin(stable)]; %#ok<AGROW>
-    yhi = [yhi, c.Imax(stable)]; %#ok<AGROW>
+    x = [x, c.beta(stable)];
+    ylo = [ylo, c.Imin(stable)];
+    yhi = [yhi, c.Imax(stable)];
 end
 dx = max(max(x)-min(x),1e-4);
 dy = max(max(yhi)-min(ylo),1e-4);
