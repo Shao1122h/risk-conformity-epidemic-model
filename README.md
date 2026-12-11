@@ -66,20 +66,8 @@ ranges correspond to the computed portions of the branches.
 If model parameters are changed, recompute the corresponding cost scan
 or periodic-orbit data before plotting.
 
-## Source data for Figs. 8 and 9
+## Source data
 
-Source data for Figs. 8 and 9 are written to `source_data/`.
-
-| File | Contents |
-| --- | --- |
-| `Fig8_outcome_grid.csv` | One row per `(B0, xF0)` combination. Outcome codes are 1 for the endemic corner (1, 0), 2 for the disease-free corner (0, 1), and 0 for unresolved. Settling times and finer-step checks are included. |
-| `Fig8_trajectories.csv` | The three infection and behavior trajectories, with the corresponding `B0` and `xF0` values. |
-| `Fig8_data.mat` | Parameters, outcome grid, trajectories, and numerical validation returned by the function. |
-| `Fig9_states.csv` | Initial states A and B and the Case I and Case II equilibrium points displayed in the figure. |
-| `Fig9_cycle.csv` | One period of the Case II reference orbit. Fig. 9(a) repeats the infection series three times. |
-| `Fig9_data.mat` | Parameters, initial states, equilibria, orbit, Floquet multipliers, and convergence checks returned by the function. |
-
-Here `I` is total infection prevalence, `Phi` is aggregate protection
-coverage, and `M` is perceived infection risk. The compartment columns
-`InR`, `IaR`, `InF`, and `IaF` are fractions of the full population.
-`xR`, `xF`, and `xF0` are fractions within the indicated behavioral class.
+Numerical data supporting the manuscript figures are provided in `source_data/`.
+Generated figures and intermediate numerical results are provided in
+`generated_figures/`.
