@@ -1,22 +1,11 @@
 function Calculate_Periodic_Orbits_Fig2_5
-% Periodic orbits for Figures 2-5, continued with MatCont from the
-% stability-changing Hopf points found by Plot_Fig2_5.
+% MatCont continuation of periodic orbits for Figs. 2-5.
+% Stage 1: continuation from stability-changing Hopf points.
+% Stage 2: continuation from simulated cycles near candidate boundary-cycle bifurcations.
 %
-% Stage 1: continue cycles from each stability-changing Hopf point.
-% Stage 2: branch switching. A cycle born on a behavioral boundary
-%   (e.g. x_R = 1) can lose stability when a real Floquet multiplier
-%   crosses +1 ('Real+1'). There a branch of cycles with both classes
-%   mixed bifurcates off the boundary (transcritical bifurcation of
-%   cycles). MatCont does not switch to that branch, so we start it by
-%   simulation from a state pushed slightly off the boundary, take one
-%   period of the resulting orbit with initOrbLC and continue it in
-%   both directions.
-%
-% Input : generated_figures/alpha_p/equilibrium_data.mat  (from Plot_Fig2_5)
-% Output: source_data/alpha_p_matcont_envelopes.mat
-%         source_data/alpha_p_envelope_panel_*_dir*.csv
-%         source_data/alpha_p_cycle_bifurcations.csv
-% MatCont 7.6 must be on the MATLAB path.
+% Input: generated_figures/alpha_p/equilibrium_data.mat (Plot_Fig2_5).
+% Output: periodic-orbit envelopes and bifurcation CSV files in source_data/.
+% Requires MatCont 7.6 on the MATLAB path.
 
 %% Files and numerical settings
 rootDir = fileparts(mfilename('fullpath'));
@@ -32,11 +21,10 @@ amplitude = 2e-5;     % initial amplitude at the Hopf point
 chunkPoints = 500;    % continuation points per block
 maxChunks = 10;       % maximum number of blocks per direction
 
-% Continuation options shared by all runs ('Backward' is set per block)
 opt0 = contset;
-opt0 = contset(opt0,'Singularities',1);    % detect LPC and NS points
-opt0 = contset(opt0,'Multipliers',1);      % compute Floquet multipliers
-opt0 = contset(opt0,'Adapt',1);            % mesh adaptation
+opt0 = contset(opt0,'Singularities',1);
+opt0 = contset(opt0,'Multipliers',1);
+opt0 = contset(opt0,'Adapt',1);
 opt0 = contset(opt0,'MaxNumPoints',chunkPoints);
 opt0 = contset(opt0,'InitStepsize',2e-5);
 opt0 = contset(opt0,'MinStepsize',1e-9);
@@ -44,40 +32,37 @@ opt0 = contset(opt0,'MaxStepsize',5e-3);
 opt0 = contset(opt0,'FunTolerance',1e-7);
 opt0 = contset(opt0,'VarTolerance',1e-7);
 
-% Stage 1 takes long. With reuseStage1 = true, the Hopf branches already
-% saved in cycleFile are reused and only Stage 2 is computed.
+% Reuse saved Stage 1 branches when available.
 reuseStage1 = true;
 
 cycles = repmat(cycle_template(),0,1);
 if reuseStage1 && isfile(cycleFile)
     old = load(cycleFile,'envelopeResults');
     cycles = normalize_cycles(old.envelopeResults.cycles(:));
-    cycles = cycles(~contains({cycles.event},'_BP'));   % drop old Stage 2 branches
+    cycles = cycles(~contains({cycles.event},'_BP'));   % Exclude previously saved Stage 2 branches.
     fprintf('Reusing %d Stage 1 branches from %s\n',numel(cycles),cycleFile);
     panelsStage1 = [];
 else
     panelsStage1 = 1:4;
 end
 
-%% Stage 1: continue periodic orbits from each stability-changing Hopf point
+%% Stage 1: Continuation from stability-changing Hopf points
 for panel = panelsStage1
     d = results.datasets{panel};
     p = d.parameters;
     for i = 1:numel(d.events)
         e = d.events(i);
-        if ~e.stability_changing, continue; end       % true only for Hopf points
+        if ~e.stability_changing, continue; end
 
         P = parameter_vector(e.beta,p);
         fprintf('\nPanel %d, %s: beta_H = %.10f\n',panel,e.name,e.beta);
 
-        % Continue in both directions: some branches grow in only one.
         for direction = 1:2
             clear global cds lds eds hds
             [x0,v0] = init_H_LC(@matcont_system,e.y,P,1,amplitude,ntst,ncol);
             c = continue_branch(x0,v0,direction,panel,e.name,e.beta, ...
                 d.events,p,opt0,chunkPoints,maxChunks);
 
-            % Keep only branches with a meaningful number of feasible points
             if numel(c.beta) >= 10
                 cycles(end+1,1) = c; %#ok<AGROW>
                 write_cycle_csv(c,sourceDir);
@@ -86,10 +71,10 @@ for panel = panelsStage1
     end
 end
 
-%% Stage 2: switch to mixed-behavior cycles at 'Real+1' points of boundary cycles
-dBeta = 5e-3;        % distance from the branch point at which to simulate
+%% Stage 2: Continuation of mixed-behavior cycles
+dBeta = 5e-3;   % Offset from the candidate event.
 nStage1 = numel(cycles);
-done = zeros(0,2);   % [panel, beta] of branch points already handled
+done = zeros(0,2);   % Previously processed [panel, beta] pairs.
 for k = 1:nStage1
     c0 = cycles(k);
     [onBoundary,classIdx,side] = boundary_class(c0);
@@ -105,7 +90,7 @@ for k = 1:nStage1
             c0.panel,c0.event,sp.beta);
 
         found = false;
-        for s = [1 -1]                         % try just above, then just below
+        for s = [1 -1]
             betaS = sp.beta+s*dBeta;
             [tt,yy,ok] = simulate_off_boundary(e.y,betaS,p,classIdx,side);
             if ~ok, continue; end
@@ -114,13 +99,12 @@ for k = 1:nStage1
             fprintf('  Mixed-behavior cycle found at beta = %.5f (%s)\n',betaS,name);
             for direction = 1:2
                 clear global cds lds eds hds
-                % MatCont's initializer from a simulated orbit
                 [x0,v0] = initOrbLC(@matcont_system,tt,yy, ...
                     parameter_vector(betaS,p),1,ntst,ncol,1e-2);
                 c = continue_branch(x0,v0,direction,c0.panel,name,NaN, ...
                     d.events,p,opt0,chunkPoints,maxChunks);
                 if numel(c.beta) >= 10
-                    cycles(end+1,1) = c; %#ok<AGROW>
+                    cycles(end+1,1) = c; 
                     write_cycle_csv(c,sourceDir);
                 end
             end
@@ -138,9 +122,7 @@ write_special_csv(cycles,sourceDir);
 fprintf('\nSaved periodic-orbit data to %s\n',cycleFile);
 end
 
-%% ========================================================================
-%  Continuation of one branch and branch switching (Stage 2)
-%  ========================================================================
+%% Continuation and orbit initialization
 
 function P = parameter_vector(beta,p)
 P = [beta,p.gamma,p.sigma_s,p.sigma_i,p.p, ...
@@ -149,8 +131,7 @@ end
 
 function c = continue_branch(x0,v0,direction,panel,name,betaStart, ...
     events,p,opt0,chunkPoints,maxChunks)
-% Continue a cycle branch in one direction, in blocks of chunkPoints.
-% betaStart is the Hopf value (NaN when the branch starts from an orbit).
+% betaStart is NaN for branches initialized from simulated orbits.
 c = cycle_template();
 c.panel = panel;
 c.event = name;
@@ -160,9 +141,9 @@ for block = 1:maxChunks
     opt = contset(opt0,'Backward',double(direction==2 && block==1));
     [xlc,vlc,slc,~,flc] = cont(@limitcycle,x0,v0,opt);
     n = size(xlc,2);
-    if n < 2, break; end                    % no progress in this direction
+    if n < 2, break; end
 
-    % Stop on reaching a stability-changing Hopf point
+    % Stop near another stability-changing Hopf point.
     hit = target_hopf_index(xlc,events,source);
     if hit > 0
         xlc = xlc(:,1:hit);
@@ -181,8 +162,7 @@ end
 end
 
 function out = normalize_cycles(in)
-% Copy branches saved by an earlier version of this script into the
-% current cycle_template, so that new branches can be appended to them.
+% Match saved branches to the current structure.
 out = repmat(cycle_template(),numel(in),1);
 names = fieldnames(cycle_template());
 for k = 1:numel(in)
@@ -191,7 +171,7 @@ for k = 1:numel(in)
             out(k).(names{f}) = in(k).(names{f});
         end
     end
-    % Older files called the stability flag 'stabilityCertified'
+    % Legacy stability field.
     if ~isfield(in(k),'stable') && isfield(in(k),'stabilityCertified')
         out(k).stable = in(k).stabilityCertified;
     end
@@ -202,8 +182,7 @@ end
 end
 
 function [onBoundary,classIdx,side] = boundary_class(c)
-% Is this whole branch of cycles on a behavioral boundary?
-% classIdx = 5 (x_R) or 6 (x_F); side = 1 (fraction = 1) or 0 (fraction = 0).
+% classIdx = 5 (x_R) or 6 (x_F); side = 0 or 1.
 tol = 1e-6;
 onBoundary = false; classIdx = []; side = [];
 if isempty(c.beta), return; end
@@ -215,15 +194,12 @@ end
 end
 
 function [tt,yy,ok] = simulate_off_boundary(y0,beta,p,classIdx,side)
-% Start from the boundary equilibrium y0, push the boundary class slightly
-% into the interior, simulate, and test whether the attractor is a cycle
-% on which that class stays mixed. Returns about 1.5 periods of the orbit
-% (tt column vector, yy rows = time points) for initOrbLC, which needs an
-% orbit longer than one period but shorter than two.
+% Perturb the boundary equilibrium and integrate to initialize a mixed-behavior cycle.
+% Return 1.5 estimated periods for initOrbLC.
 push = 1e-3;
 y0 = y0(:);
 y0(classIdx) = side*(1-push)+(1-side)*push;
-y0(7) = 1.01*y0(7);                         % small kick off equilibrium
+y0(7) = 1.01*y0(7);   % Perturb perceived risk.
 Pc = num2cell(parameter_vector(beta,p));
 opts = odeset('RelTol',1e-9,'AbsTol',1e-11,'MaxStep',1);
 T = 8000;
@@ -231,17 +207,17 @@ T = 8000;
 tail = t > T-1500;
 I = sum(y(tail,1:4),2);
 x = y(tail,classIdx);
-distance = side*(1-x)+(1-side)*x;           % distance from the boundary
+distance = side*(1-x)+(1-side)*x;
 ok = (max(I)-min(I) > 1e-4) && (max(distance) > 1e-5);
 tt = []; yy = [];
 if ~ok, return; end
-% Period from successive maxima of I in the upper half of its range
+% Estimate the period from successive upper-half infection peaks.
 upper = I > min(I)+0.5*(max(I)-min(I));
 locs = find(I(2:end-1)>I(1:end-2) & I(2:end-1)>=I(3:end) & upper(2:end-1))+1;
 tTail = t(tail);
 if numel(locs) < 4, ok = false; return; end
 period = mean(diff(tTail(locs)));
-% 1.5 periods starting at a late maximum, on a uniform time grid
+% Sample 1.5 periods on a uniform grid.
 t0 = tTail(locs(end-3));
 tt = linspace(0,1.5*period,1500)';
 yy = interp1(t,y,t0+tt,'pchip');
@@ -249,13 +225,10 @@ fprintf('  Simulated cycle: period = %.3f, I in [%.4f, %.4f]\n', ...
     period,min(I),max(I));
 end
 
-%% ========================================================================
-%  Feasibility and Floquet stability
-%  ========================================================================
+%% Feasibility and Floquet stability
 
 function ok = feasible_orbit(U,p)
-% U: 7 x tps states on the collocation mesh. Feasible if all states and
-% reconstructed susceptible fractions are nonnegative and x_R, x_F, M <= 1.
+% U contains the seven state variables at the collocation mesh points.
 tol = 1e-7;
 S = [p.p*(1-U(5,:))-U(1,:), p.p*U(5,:)-U(2,:), ...
      (1-p.p)*(1-U(6,:))-U(3,:), (1-p.p)*U(6,:)-U(4,:)];
@@ -263,13 +236,12 @@ ok = min(U,[],'all')>=-tol && max(U(5:7,:),[],'all')<=1+tol && min(S)>=-tol;
 end
 
 function [mu,trivialDistance] = nontrivial_multipliers(mu)
-% Remove the trivial Floquet multiplier (the one closest to +1).
+% Remove the multiplier closest to +1.
 [trivialDistance,idx] = min(abs(mu-1));
 mu(idx) = [];
 end
 
 function c = append_chunk(c,xlc,flc,p)
-% Store feasible orbits with beta in [0,2] and their Floquet stability.
 global lds
 tps = lds.tps;
 for j = 1:size(xlc,2)
@@ -280,7 +252,7 @@ for j = 1:size(xlc,2)
 
     [mu,trivialDistance] = nontrivial_multipliers(flc(end-6:end,j));
     muMax = max(abs(mu));
-    reliable = trivialDistance < 1e-3;      % trivial multiplier resolved
+    reliable = trivialDistance < 1e-3;   % Tolerance for the phase multiplier.
     I = sum(U(1:4,:),1);
     Phi = p.p*U(5,:)+(1-p.p)*U(6,:);
 
@@ -296,14 +268,11 @@ for j = 1:size(xlc,2)
 end
 end
 
-%% ========================================================================
-%  Periodic-orbit bifurcations and stopping criteria
-%  ========================================================================
+%% Periodic-orbit events and stopping criteria
 
 function c = append_special_points(c,xlc,slc,flc,betaH)
-% Limit points of cycles (LPC) and Neimark-Sacker points (NS) detected by
-% MatCont. NS labels are kept only for complex multipliers on the unit
-% circle; a real multiplier near +1 is relabeled 'Real+1'.
+% Check MatCont LPC and NS labels; classify NS candidates by the multiplier spectrum.
+% Real multipliers near +1 are recorded as Real+1.
 global lds
 for j = 1:numel(slc)
     type = strtrim(slc(j).label);
@@ -312,7 +281,7 @@ for j = 1:numel(slc)
     beta = xlc(end,idx);
     U = reshape(xlc(1:7*lds.tps,idx),7,lds.tps);
     I = sum(U(1:4,:),1);
-    % Skip records at the initial Hopf point (negligible amplitude)
+    % Exclude negligible-amplitude events near the initial Hopf point.
     if abs(beta-betaH)<1e-5 && max(I)-min(I)<1e-4, continue; end
     if strcmp(type,'NS')
         mu = nontrivial_multipliers(flc(end-6:end,idx));
@@ -332,8 +301,8 @@ end
 end
 
 function hit = target_hopf_index(xlc,events,source)
-% First continuation point at another stability-changing Hopf point
-% (same beta and period); 0 if none is reached.
+% Find the first point near another stability-changing Hopf point
+% using beta and period tolerances; return 0 if none is found.
 hit = 0;
 for j = 1:numel(events)
     e = events(j);
@@ -345,16 +314,13 @@ end
 end
 
 function yes = reached_endpoint(xlc,p)
-% Stop when the last orbit leaves the beta range or becomes infeasible.
 global lds
 beta = xlc(end,end);
 U = reshape(xlc(1:7*lds.tps,end),7,lds.tps);
 yes = beta<-.01 || beta>2.01 || ~feasible_orbit(U,p);
 end
 
-%% ========================================================================
-%  Data format and CSV files
-%  ========================================================================
+%% Data export
 
 function c = cycle_template()
 c = struct('panel',[],'event','','direction',[],'beta',[],'period',[], ...
@@ -381,26 +347,23 @@ beta = []; period = []; Imin = []; Imax = [];
 for i = 1:numel(cycles)
     c = cycles(i);
     for sp = c.special
-        panel(end+1,1) = c.panel;           %#ok<AGROW>
-        event{end+1,1} = c.event;           %#ok<AGROW>
-        direction(end+1,1) = c.direction;   %#ok<AGROW>
-        type{end+1,1} = sp.type;            %#ok<AGROW>
-        beta(end+1,1) = sp.beta;            %#ok<AGROW>
-        period(end+1,1) = sp.period;        %#ok<AGROW>
-        Imin(end+1,1) = sp.Imin;            %#ok<AGROW>
-        Imax(end+1,1) = sp.Imax;            %#ok<AGROW>
+        panel(end+1,1) = c.panel;           
+        event{end+1,1} = c.event;           
+        direction(end+1,1) = c.direction;   
+        type{end+1,1} = sp.type;            
+        beta(end+1,1) = sp.beta;            
+        period(end+1,1) = sp.period;        
+        Imin(end+1,1) = sp.Imin;           
+        Imax(end+1,1) = sp.Imax;            
     end
 end
 T = table(panel,event,direction,type,beta,period,Imin,Imax);
 writetable(T,fullfile(folder,'alpha_p_cycle_bifurcations.csv'));
 end
 
-%% ========================================================================
-%  MatCont system: 7 state variables, 12 parameters (beta is parameter 1)
-%  ========================================================================
+%% MatCont system
 
 function out = matcont_system
-% MatCont system-file format: {init, rhs, jacobian, jacobianp, ...}
 out = cell(1,9);
 out{1} = @mc_init;
 out{2} = @mc_fun;
@@ -409,12 +372,11 @@ out{4} = @mc_jacobianp;
 end
 
 function [tspan,y0,options] = mc_init
-% Required by the MatCont system-file format; not used in continuation.
 tspan = [0 100]; y0 = zeros(7,1); options = odeset;
 end
 
 function dy = mc_fun(~,y,beta,gamma,sigma_s,sigma_i,p,kR,kF,CI,CA,CN,BC,alpha)
-% Seven-dimensional reduced system (Eq. 18), same as rhs in Plot_Fig2_5.
+% Reduced seven-dimensional system under bidirectional switching (B0 = 0).
 nr = y(1); ar = y(2); nf = y(3); af = y(4); xR = y(5); xF = y(6); M = y(7);
 Lambda = nr+nf+sigma_i*(ar+af);
 I = nr+ar+nf+af;
@@ -437,7 +399,7 @@ dy = [beta*Lambda*SnR-gamma*nr-uR*nr+vR*ar; ...
 end
 
 function J = mc_jacobian(t,y,varargin)
-% State Jacobian by centered finite differences (same step as Plot_Fig2_5).
+% State Jacobian by centered finite differences.
 J = zeros(7);
 for j = 1:7
     h = 1e-6*max(1,abs(y(j)));
@@ -448,7 +410,7 @@ end
 end
 
 function Jp = mc_jacobianp(~,y,~,~,sigma_s,sigma_i,p,varargin)
-% Parameter Jacobian; only the column for beta (parameter 1) is needed.
+% Parameter Jacobian: beta is the active parameter.
 nr = y(1); ar = y(2); nf = y(3); af = y(4); xR = y(5); xF = y(6);
 Lambda = nr+nf+sigma_i*(ar+af);
 Jp = zeros(7,12);
